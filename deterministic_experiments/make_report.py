@@ -327,9 +327,6 @@ def main():
     print("wrote", os.path.normpath(out))
 
 
-if __name__ == "__main__":
-    main()
-
 
 # ---------------------------------------------------------------------------
 # Improvements (slp_plus.py): I1 ablation, I2 budget, I3 value accuracy
@@ -479,3 +476,7 @@ def report_improvements():
     with open(out, "w") as f:
         f.write("\n".join(lines) + "\n")
     print("wrote", out)
+
+
+if __name__ == "__main__":
+    main()

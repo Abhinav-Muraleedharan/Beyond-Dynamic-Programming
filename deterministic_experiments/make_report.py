@@ -232,7 +232,9 @@ def report_e4_e5(lines):
     if d is None:
         return
     lines.append("\n## E4. Optimising the Faber–Schauder expansion (J = 10, 30 states / env)\n")
-    lines.append("gap = (value found − global min of expansion) / (max − min); hit = gap < 0.1%.\n")
+    lines.append("gap = (value found − global min of expansion) / (max − min); hit = gap < 0.1%. "
+                 "'flat fraction' = share of adjacent l-grid points (J=16) with identical S (a flat S makes every "
+                 "optimiser 'hit' trivially). 'gain from J=16' = (min at J=10 − min at J=16) / (max at J=10 − min at J=16).\n")
     opts = [("gd_repo", "Alg.3 GD (repo)"), ("gd_paper", "Alg.3 GD (paper, η=1e-3)"),
             ("gd_multistart", "GD ×20 restarts"), ("holder", "Hoelder fixed point (repo)"),
             ("nodes", "exact node min")]
@@ -245,7 +247,7 @@ def report_e4_e5(lines):
         cells = [f"{np.mean([r[o + '_hit'] for r in rs]):.0%} hit, gap {np.mean([r[o + '_gap'] for r in rs]):.3f}, "
                  f"{np.mean([r[o + '_evals'] for r in rs]):.0f} evals" for o, _ in opts]
         lines.append(f"| {env} | " + " | ".join(cells) +
-                     f" | {np.mean([r['flat_frac'] for r in rs]):.0%} | {np.mean([r['fine_gain'] for r in rs]):.3f} |")
+                     f" | {np.mean([r['flat_frac'] for r in rs]):.0%} | {np.mean([(r['node_min'] - r['fine_min']) / max(r['node_max'] - r['fine_min'], 1e-12) for r in rs]):.3f} |")
 
     lines.append("\n## E5. Roughness of S(l, x) vs discount factor (CartPole, cost xᵀQx, x = [0.5,0,0,0])\n")
     lines.append("| gamma | horizon N | empirical Hoelder exponent | strict local minima (J=10 grid) | "

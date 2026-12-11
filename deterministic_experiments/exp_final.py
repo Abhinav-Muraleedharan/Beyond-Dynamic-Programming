@@ -110,7 +110,7 @@ def main():
         t0 = time.time()
         dp_solution(e)  # solve (and cache) before forking the workers
         print(f"{e}: DP reference solved in {time.time() - t0:.0f}s", flush=True)
-        X0 = env.sample_initial_states(eps, np.random.default_rng(12345))
+        X0 = env.sample_initial_states(50, np.random.default_rng(12345))[:eps]  # F2 = first 20 F1 states
         tasks = []
         for J in Js:
             names = list(methods(env, J))

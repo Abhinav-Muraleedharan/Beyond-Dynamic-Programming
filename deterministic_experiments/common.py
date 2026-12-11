@@ -43,6 +43,17 @@ CONFIGS = {
         N=100, T=500,
         grid=dict(lows=[-2.4, -3.0, -0.21, -3.5], highs=[2.4, 3.0, 0.21, 3.5], n_per_dim=[19, 19, 25, 25]),
     ),
+    # harder 4-D tasks: the grid DP reference is necessarily coarse (~2e5 cells)
+    "Acrobot": EnvConfig(
+        N=120, T=300,
+        grid=dict(lows=[-np.pi, -np.pi, -4 * np.pi, -9 * np.pi], highs=[np.pi, np.pi, 4 * np.pi, 9 * np.pi],
+                  n_per_dim=[25, 25, 19, 19], periodic=[True, True, False, False]),
+    ),
+    "CartPoleSwingUp": EnvConfig(
+        N=100, T=200,
+        grid=dict(lows=[-2.4, -4.0, -np.pi, -10.0], highs=[2.4, 4.0, np.pi, 10.0],
+                  n_per_dim=[15, 15, 31, 31], periodic=[False, False, True, False]),
+    ),
 }
 
 

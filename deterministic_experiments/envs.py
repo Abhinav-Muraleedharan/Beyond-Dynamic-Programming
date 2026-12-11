@@ -59,6 +59,7 @@ class GridWorld(DeterministicEnv):
     n_actions = 4
     tabular = True
     gamma = 0.95
+    cost_min = 0.0
 
     LAYOUT = [
         "..........",
@@ -121,6 +122,7 @@ class BusEngine(DeterministicEnv):
 
     name = "BusEngine"
     n_actions = 2
+    cost_min = 0.0
     tabular = True
     gamma = 0.95
 
@@ -162,8 +164,14 @@ class DoubleIntegrator(DeterministicEnv):
         self.Ad = np.array([[1.0, self.dt], [0.0, 1.0]])
         self.Bd = np.array([[0.0], [self.dt]])
 
+    cost_min = 0.0
+    u_values = forces
+
     def step(self, X, A):
-        u = self.forces[np.asarray(A, dtype=np.int64)]
+        return self.step_u(X, self.forces[np.asarray(A, dtype=np.int64)])
+
+    def step_u(self, X, u):
+        """Continuous-input dynamics (used by the iLQR baseline)."""
         cost = (X @ self.Q * X).sum(1) + self.R * u**2
         Xn = X @ self.Ad.T + u[:, None] * self.Bd[:, 0]
         Xn = np.clip(Xn, self.bounds[:, 0], self.bounds[:, 1])
@@ -186,9 +194,15 @@ class Pendulum(DeterministicEnv):
     torques = np.array([-2.0, 0.0, 2.0])
     g, m, l, dt, max_speed = 10.0, 1.0, 1.0, 0.05, 8.0
 
+    cost_min = 0.0
+    u_values = torques
+    angle_dims = (0,)
+
     def step(self, X, A):
+        return self.step_u(X, self.torques[np.asarray(A, dtype=np.int64)])
+
+    def step_u(self, X, u):
         th, thdot = X[:, 0], X[:, 1]
-        u = self.torques[np.asarray(A, dtype=np.int64)]
         thn = ((th + np.pi) % (2 * np.pi)) - np.pi
         cost = thn**2 + 0.1 * thdot**2 + 0.001 * u**2
         newthdot = thdot + (3 * self.g / (2 * self.l) * np.sin(th) + 3.0 / (self.m * self.l**2) * u) * self.dt
@@ -213,6 +227,7 @@ class MountainCar(DeterministicEnv):
     gamma = 0.99
     min_position, max_position, max_speed = -1.2, 0.6, 0.07
     goal_position, force, gravity = 0.5, 0.001, 0.0025
+    cost_min = 0.0
 
     def step(self, X, A):
         pos, vel = X[:, 0].copy(), X[:, 1].copy()
@@ -242,6 +257,7 @@ class CartPole(DeterministicEnv):
     gravity, masscart, masspole, length = 9.8, 1.0, 0.1, 0.5
     force_mag, tau = 10.0, 0.02
     theta_threshold, x_threshold = 12 * 2 * np.pi / 360, 2.4
+    cost_min = -1.0
 
     def step(self, X, A):
         x, x_dot, theta, theta_dot = X.T
@@ -284,6 +300,7 @@ class CartPoleQuadratic(CartPole):
 
     name = "CartPoleQuadratic"
     Qdiag = np.array([2.0, 1.0, 8.0, 1.0])
+    cost_min = 0.0
 
     def step(self, X, A):
         cost = (X**2 * self.Qdiag).sum(1)
@@ -294,6 +311,109 @@ class CartPoleQuadratic(CartPole):
         return np.zeros(len(X), dtype=bool)
 
 
+# ---------------------------------------------------------------------------
+# Harder (4-D, strongly nonlinear) environments: grid DP is coarse here
+# ---------------------------------------------------------------------------
+
+
+class Acrobot(DeterministicEnv):
+    """gymnasium Acrobot-v1 dynamics ("book" equations, one RK4 step of dt = 0.2, torques {-1, 0, 1}).
+    State [theta1, theta2, dtheta1, dtheta2]. Cost 1 per step until the tip height
+    -cos(theta1) - cos(theta1 + theta2) exceeds 1 (absorbing goal, cost 0), i.e. minus the gym reward."""
+
+    name = "Acrobot"
+    n_actions = 3
+    gamma = 0.99
+    cost_min = 0.0
+    dt = 0.2
+    torques = np.array([-1.0, 0.0, 1.0])
+    m1 = m2 = l1 = 1.0
+    lc1 = lc2 = 0.5
+    I1 = I2 = 1.0
+    g = 9.8
+    MAX_VEL_1, MAX_VEL_2 = 4 * np.pi, 9 * np.pi
+
+    def _dsdt(self, S, a):
+        th1, th2, dth1, dth2 = S.T
+        m1, m2, l1, lc1, lc2, I1, I2, g = self.m1, self.m2, self.l1, self.lc1, self.lc2, self.I1, self.I2, self.g
+        d1 = m1 * lc1**2 + m2 * (l1**2 + lc2**2 + 2 * l1 * lc2 * np.cos(th2)) + I1 + I2
+        d2 = m2 * (lc2**2 + l1 * lc2 * np.cos(th2)) + I2
+        phi2 = m2 * lc2 * g * np.cos(th1 + th2 - np.pi / 2.0)
+        phi1 = (-m2 * l1 * lc2 * dth2**2 * np.sin(th2) - 2 * m2 * l1 * lc2 * dth2 * dth1 * np.sin(th2)
+                + (m1 * lc1 + m2 * l1) * g * np.cos(th1 - np.pi / 2) + phi2)
+        ddth2 = (a + d2 / d1 * phi1 - m2 * l1 * lc2 * dth1**2 * np.sin(th2) - phi2) / (
+            m2 * lc2**2 + I2 - d2**2 / d1)
+        ddth1 = -(d2 * ddth2 + phi1) / d1
+        return np.column_stack([dth1, dth2, ddth1, ddth2])
+
+    def step(self, X, A):
+        a = self.torques[np.asarray(A, dtype=np.int64)]
+        X = np.asarray(X, dtype=float)
+        h = self.dt
+        k1 = self._dsdt(X, a)
+        k2 = self._dsdt(X + h / 2 * k1, a)
+        k3 = self._dsdt(X + h / 2 * k2, a)
+        k4 = self._dsdt(X + h * k3, a)
+        Xn = X + h / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+        Xn[:, 0] = ((Xn[:, 0] + np.pi) % (2 * np.pi)) - np.pi
+        Xn[:, 1] = ((Xn[:, 1] + np.pi) % (2 * np.pi)) - np.pi
+        Xn[:, 2] = np.clip(Xn[:, 2], -self.MAX_VEL_1, self.MAX_VEL_1)
+        Xn[:, 3] = np.clip(Xn[:, 3], -self.MAX_VEL_2, self.MAX_VEL_2)
+        return Xn, np.ones(len(X)), self.is_terminal(Xn)
+
+    def is_terminal(self, X):
+        X = np.asarray(X)
+        return -np.cos(X[:, 0]) - np.cos(X[:, 1] + X[:, 0]) > 1.0
+
+    def sample_initial_states(self, n, rng):
+        return rng.uniform(-0.1, 0.1, size=(n, 4))
+
+
+class CartPoleSwingUp(DeterministicEnv):
+    """Cart-pole swing-up: gym CartPole physics (masses, lengths), pole starts hanging down,
+    forces {-10, 0, +10} N, semi-implicit Euler with tau = 0.05, inelastic walls at |x| = 2.4,
+    no termination.  theta = 0 is upright.  Smooth cost (1 - cos theta) + 0.05 x^2 + 5e-4 u^2."""
+
+    name = "CartPoleSwingUp"
+    n_actions = 3
+    gamma = 0.98
+    cost_min = 0.0
+    gravity, masscart, masspole, length = 9.8, 1.0, 0.1, 0.5
+    tau, x_limit = 0.05, 2.4
+    forces = np.array([-10.0, 0.0, 10.0])
+    u_values = forces
+    angle_dims = (2,)
+
+    def step(self, X, A):
+        return self.step_u(X, self.forces[np.asarray(A, dtype=np.int64)])
+
+    def step_u(self, X, u):
+        x, x_dot, theta, theta_dot = np.asarray(X, dtype=float).T
+        cost = (1.0 - np.cos(theta)) + 0.05 * x**2 + 5e-4 * u**2
+        total_mass = self.masspole + self.masscart
+        pml = self.masspole * self.length
+        ct, st = np.cos(theta), np.sin(theta)
+        temp = (u + pml * theta_dot**2 * st) / total_mass
+        thetaacc = (self.gravity * st - ct * temp) / (self.length * (4.0 / 3.0 - self.masspole * ct**2 / total_mass))
+        xacc = temp - pml * thetaacc * ct / total_mass
+        x_dot = x_dot + self.tau * xacc
+        theta_dot = theta_dot + self.tau * thetaacc
+        x = x + self.tau * x_dot
+        theta = theta + self.tau * theta_dot
+        hit = np.abs(x) > self.x_limit
+        x = np.clip(x, -self.x_limit, self.x_limit)
+        x_dot = np.where(hit, 0.0, x_dot)
+        theta = ((theta + np.pi) % (2 * np.pi)) - np.pi
+        return np.column_stack([x, x_dot, theta, theta_dot]), cost, np.zeros(len(x), dtype=bool)
+
+    def sample_initial_states(self, n, rng):
+        return np.column_stack([rng.uniform(-0.5, 0.5, n), rng.uniform(-0.1, 0.1, n),
+                                np.pi + rng.uniform(-0.2, 0.2, n), rng.uniform(-0.1, 0.1, n)])
+
+    def success(self, X, done):
+        return (np.abs(X[:, 2]) < 0.3) & (np.abs(X[:, 3]) < 2.0)
+
+
 ALL_ENVS = {
     "GridWorld": GridWorld,
     "BusEngine": BusEngine,
@@ -301,6 +421,8 @@ ALL_ENVS = {
     "Pendulum": Pendulum,
     "MountainCar": MountainCar,
     "CartPole": CartPole,
+    "Acrobot": Acrobot,
+    "CartPoleSwingUp": CartPoleSwingUp,
 }
 
 

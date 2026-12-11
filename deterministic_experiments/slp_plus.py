@@ -159,8 +159,14 @@ class TreeOptimizer:
         D = np.asarray(self.D)
         return (~np.asarray(self.expanded)) & (D < self.max_depth)
 
-    def soo(self, budget):
+    def soo(self, budget, k=None):
+        """SOO. In each sweep, at every depth h (shallow to deep), expand the best k leaves of depth h
+        provided they are no worse than the best leaf expanded at a shallower depth in this sweep.
+        k = 1 is Munos' SOO; k > 1 batches expansions (fewer, larger rollout batches) -- by default
+        k is chosen so that a decision takes ~25 sweeps."""
         self._init()
+        if k is None:
+            k = max(1, int(round(budget / (self.M - 1) / 200)))
         while self.n_evals + (self.M - 1) <= budget:
             mask = self._leaf_mask()
             if not mask.any():
@@ -168,13 +174,15 @@ class TreeOptimizer:
             V, D = np.asarray(self.V), np.asarray(self.D)
             tie = self.rng.random(len(V))
             chosen, v_best = [], np.inf
+            room = (budget - self.n_evals) // (self.M - 1)
             for h in np.unique(D[mask]):
                 cand = np.flatnonzero(mask & (D == h))
-                j = cand[np.lexsort((tie[cand], V[cand]))[0]]
-                if V[j] <= v_best:  # optimistic: unexplored depth-h cell may hide the minimum
-                    chosen.append(j)
-                    v_best = V[j]
-                if self.n_evals + (len(chosen) + 1) * (self.M - 1) > budget:
+                order = cand[np.lexsort((tie[cand], V[cand]))[:k]]
+                take = [j for j in order if V[j] <= v_best][: room - len(chosen)]
+                if take:
+                    chosen += take
+                    v_best = V[take[0]]
+                if len(chosen) >= room:
                     break
             if not chosen:
                 break
@@ -224,8 +232,11 @@ class SLPPlus(Controller):
     Theorem-1 warm start."""
 
     def __init__(self, budget, N, gamma, M, optimizer="soo", durations="geo", tail="hold",
-                 warm=True, name=None):
+                 warm=True, name=None, tail_fine=None):
+        """tail: interval representative ("hold", "zero" or "random"); tail_fine: representative used
+        by the portfolio's one-step-per-digit tree (defaults to tail)."""
         self.budget, self.N, self.gamma, self.tail = budget, N, gamma, tail
+        self.tail_fine = tail if tail_fine is None else tail_fine
         self.optimizer, self.warm = optimizer, warm
         self.dur = duration_schedule(N, M, budget, durations)
         self.name = name or "SLP+ (SOO, multi-scale, hold, warm)"
@@ -259,8 +270,9 @@ class SLPPlus(Controller):
         M = env.n_actions
         cands = []
         n_tot = 0
-        for durs, share in ((self.dur, 1 / 3), (duration_schedule(self.N, M, b, "1"), 1 / 3)):
-            opt = TreeOptimizer(env, x, self.N, self.gamma, durs, self.tail, rng)
+        for durs, tail, share in ((self.dur, self.tail, 1 / 3),
+                                  (duration_schedule(self.N, M, b, "1"), self.tail_fine, 1 / 3)):
+            opt = TreeOptimizer(env, x, self.N, self.gamma, durs, tail, rng)
             opt.soo(int(b * share))
             s_, v_ = opt.best()
             cands.append((v_, s_))

@@ -188,3 +188,67 @@ def test_slp_plus_value_is_achievable(tail):
     seq, v, n = c.plan(env, x, np.random.default_rng(0))
     assert n <= 257
     assert np.isclose(v, rollout_costs(env, x, seq[None], env.gamma)[0])
+
+
+# ---------------------------------------------------------------------------
+# additional baselines and environments (final benchmark)
+# ---------------------------------------------------------------------------
+from deterministic_experiments import planners as PL
+
+
+def test_acrobot_matches_gymnasium():
+    gym = pytest.importorskip("gymnasium")
+    env = E.Acrobot()
+    g = gym.make("Acrobot-v1").unwrapped
+    rng = np.random.default_rng(0)
+    for ep in range(3):
+        g.reset(seed=ep)
+        x = np.array(g.state, float)
+        for _ in range(150):
+            a = int(rng.integers(3))
+            _, _, term, _, _ = g.step(a)
+            xn, c, d = env.step(x[None], np.array([a]))
+            x = xn[0]
+            assert np.allclose(x, g.state, atol=1e-10) and bool(d[0]) == term
+            if term:
+                break
+
+
+def test_rollout_multi_matches_rollout_costs():
+    env = E.Pendulum()
+    rng = np.random.default_rng(0)
+    x = np.array([1.0, 0.5])
+    seqs = rng.integers(0, 3, (16, 30))
+    a = rollout_costs(env, x, seqs, env.gamma)
+    b = PL.rollout_multi(env, np.repeat(x[None], 16, 0), seqs, env.gamma)
+    assert np.allclose(a, b)
+
+
+def test_opd_recovers_optimal_action_with_large_budget():
+    env = E.BusEngine(n_states=12, RC=20.0)
+    V, pi, Q, _ = value_iteration(env.T, env.C, env.gamma)
+    gap = np.abs(Q[:, 0] - Q[:, 1])
+    opd = PL.OPD(200_000, env.gamma)
+    for x in np.flatnonzero(gap > 1.0):
+        a, n = opd.act(env, int(x), np.random.default_rng(0))
+        assert a == pi[x] and n <= 200_000
+
+
+def test_uct_and_mppi_respect_budget():
+    env = E.Pendulum()
+    x = np.array([2.0, 0.0])
+    rng = np.random.default_rng(0)
+    _, n = PL.UCT(65 * 40, 40, env.gamma).act(env, x, rng)
+    assert n <= 65 * 40 + 41  # overshoot of at most one rollout
+    _, n = PL.MPPIDiscrete(65, 40, env.gamma).act(env, x, rng)
+    assert n <= 65 * 40
+
+
+def test_ilqr_improves_on_zero_controls():
+    env = E.DoubleIntegrator()
+    x0 = np.array([1.5, 0.0])
+    il = PL.ILQR(60, env.gamma, iters_first=15)
+    il.sims = 0
+    _, J0 = il._roll(env, x0, np.zeros((1, 60)))
+    U, J = il._optimise(env, x0, np.zeros(60), 15, -1.0, 1.0)
+    assert J < 0.5 * J0[0] and np.all(np.abs(U) <= 1.0 + 1e-12)

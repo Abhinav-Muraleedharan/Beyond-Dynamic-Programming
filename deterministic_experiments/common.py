@@ -126,6 +126,8 @@ def make_controllers(env_name, J=10, include=None, dp=True):
 
 def run_episode(env, ctrl, x0, T, seed):
     rng = np.random.default_rng(seed)
+    if hasattr(ctrl, "reset"):
+        ctrl.reset()
     x = np.array([x0]) if env.tabular else np.asarray(x0, float)[None]
     done = np.asarray(env.is_terminal(x), bool)
     disc, total_disc, total = 1.0, 0.0, 0.0

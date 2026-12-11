@@ -109,8 +109,12 @@ def report_e2(lines):
             row += f"{np.mean([r['sim_steps_per_decision'] for r in mr]):.0f} | " \
                    f"{1000 * np.mean([r['plan_time_per_decision'] for r in mr]):.2f} |"
             lines.append(row)
-            means.append(dc.mean())
-            errs.append(dc.std())
+            if env == "CartPole":
+                means.append(nat.mean())
+                errs.append(nat.std())
+            else:
+                means.append(dc.mean())
+                errs.append(dc.std())
             cols.append(COLORS[canon(m)])
             labels.append(SHORT[canon(m)])
         y = np.arange(len(means))
@@ -118,9 +122,9 @@ def report_e2(lines):
         ax.set_yticks(y, labels)
         ax.invert_yaxis()
         ax.set_title(env, color=TXT, loc="left", fontsize=10)
-        ax.set_xlabel("discounted cost (lower is better)")
+        ax.set_xlabel("steps balanced (higher is better)" if env == "CartPole" else "discounted cost (lower is better)")
         ax.grid(axis="y", visible=False)
-    fig.suptitle("E2 — closed-loop discounted cost, mean ± sd over initial states", x=0.01, ha="left", color=TXT)
+    fig.suptitle("E2 — closed-loop performance at a matched budget, mean ± sd over 20 initial states", x=0.01, ha="left", color=TXT)
     fig.tight_layout()
     fig.savefig(os.path.join(FIGS, "e2_closed_loop.png"))
     plt.close(fig)
@@ -212,15 +216,15 @@ def report_e1(lines):
             lines.append(f"| {label} | " + " | ".join(cells) + " |")
             if col and "model value" not in label:
                 ax.plot(Js, ys, "-o", color=COLORS[col], lw=2, ms=4, label=label)
-        ax.axhline(0, color=COLORS["DP"], lw=1.2, ls="--")
-        ax.set_yscale("symlog", linthresh=1)
+        ax.set_yscale("log")
         ax.set_title(env, loc="left", color=TXT, fontsize=10)
         ax.set_xlabel("J  (2^J + 1 evaluations of S)")
         ax.set_ylabel("mean relative error vs J* (%)")
     lines.append("\n(cells: relative error / fraction of states with an optimal first action)\n")
-    axes[1].legend(fontsize=7, loc="upper right")
-    fig.suptitle("E1 — value-estimate error vs exact DP (dashed = J*)", x=0.01, ha="left", color=TXT)
-    fig.tight_layout()
+    h, l_ = axes[0].get_legend_handles_labels()
+    fig.legend(h, l_, loc="lower center", ncol=6, fontsize=8, bbox_to_anchor=(0.5, -0.04))
+    fig.suptitle("E1 — relative error of min_l S(l,x) estimates vs exact J* (log scale, 0% = DP)", x=0.01, ha="left", color=TXT)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(os.path.join(FIGS, "e1_value_accuracy.png"))
     plt.close(fig)
     lines.append("\n![E1](../results/deterministic/figures/e1_value_accuracy.png)\n")
@@ -256,20 +260,20 @@ def report_e4_e5(lines):
     for r in d["e5"]:
         lines.append(f"| {r['gamma']} | {r['N']} | {r['holder_alpha']:.3f} | {r['n_local_minima']} | "
                      f"{r['gd_hit']:.0%} | {r['gd_gap']:.3f} |")
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), gridspec_kw=dict(width_ratios=[2, 1]))
-    ramp = ["#9ec5f4", "#6fa8ec", "#4a8fe4", "#257de0", "#1a63b8", "#114a8c", "#0a3262"]
-    for (g, vals), c in zip(d["e5_curves"].items(), ramp):
-        v = np.array(vals)
-        axes[0].plot(np.linspace(0, 1, len(v)), (v - v.min()) / (v.max() - v.min()), color=c, lw=1, label=f"γ={g}")
-    axes[0].set_xlabel("life value l")
-    axes[0].set_ylabel("normalised S(l, x)")
-    axes[0].legend(ncol=4, fontsize=7)
-    axes[0].set_title("Score-life function at increasing γ", loc="left", color=TXT, fontsize=10)
+    show = ["0.5", "0.8", "0.99"]
+    fig, axes = plt.subplots(1, 4, figsize=(13, 3.2))
+    for ax, g in zip(axes, show):
+        v = np.array(d["e5_curves"][g])
+        ax.plot(np.linspace(0, 1, len(v)), v, color="#257de0", lw=0.5)
+        ax.set_title(f"S(l, x), γ = {g}", loc="left", color=TXT, fontsize=10)
+        ax.set_xlabel("life value l")
+    axes[0].set_ylabel("discounted cost")
     gs = [r["gamma"] for r in d["e5"]]
-    axes[1].plot(gs, [r["holder_alpha"] for r in d["e5"]], "-o", color="#257de0", lw=2, ms=4)
-    axes[1].set_xlabel("γ")
-    axes[1].set_ylabel("empirical Hoelder exponent")
-    axes[1].set_title("Smoothness falls as γ → 1", loc="left", color=TXT, fontsize=10)
+    axes[3].plot(gs, [r["holder_alpha"] for r in d["e5"]], "-o", color="#257de0", lw=2, ms=4)
+    axes[3].set_xlabel("γ")
+    axes[3].set_ylabel("empirical Hoelder exponent")
+    axes[3].set_title("Smoothness falls as γ → 1", loc="left", color=TXT, fontsize=10)
+    fig.suptitle("E5 — CartPole (cost xᵀQx), x = [0.5, 0, 0, 0]", x=0.01, ha="left", color=TXT)
     fig.tight_layout()
     fig.savefig(os.path.join(FIGS, "e5_gamma_roughness.png"))
     plt.close(fig)

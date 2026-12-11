@@ -1,0 +1,316 @@
+"""Figures + markdown tables from results/deterministic/*.json."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+from .common import CONFIGS, FIGS, RESULTS, make_env
+from .slp import faber_schauder
+
+# fixed entity -> colour (validated categorical palette, slot order)
+COLORS = {
+    "SLP-exact (FS + Alg.3 GD)": "#257de0",
+    "SLP-exact (FS + exact min)": "#6a4ce2",
+    "SLP-approx (poly deg 2)": "#00b894",
+    "SLP-approx (sample min, ablation)": "#ee7fac",
+    "Random shooting MPC": "#f2a600",
+    "CEM MPC": "#f47230",
+    "DP": "#008a17",
+    "LQR (quantised)": "#ec4647",
+}
+SHORT = {
+    "SLP-exact (FS + Alg.3 GD)": "SLP exact, Alg.3 GD",
+    "SLP-exact (FS + exact min)": "SLP exact, exact min",
+    "SLP-approx (poly deg 2)": "SLP approx (quadratic)",
+    "SLP-approx (sample min, ablation)": "SLP approx, sample-min",
+    "Random shooting MPC": "Random shooting",
+    "CEM MPC": "CEM",
+    "DP": "DP (value iteration)",
+    "LQR (quantised)": "LQR (quantised)",
+}
+TXT, TXT2, GRID = "#191919", "#666666", "#e5e5e5"
+
+plt.rcParams.update({
+    "font.size": 9, "axes.edgecolor": TXT2, "axes.labelcolor": TXT, "xtick.color": TXT2,
+    "ytick.color": TXT2, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "axes.axisbelow": True,
+    "legend.frameon": False, "figure.dpi": 150, "savefig.bbox": "tight",
+})
+
+ENV_ORDER = ["GridWorld", "BusEngine", "DoubleIntegrator", "Pendulum", "MountainCar", "CartPole"]
+
+
+def canon(method):
+    if method.startswith(("Value iteration", "Grid value iteration")):
+        return "DP"
+    return method
+
+
+def load(name):
+    p = os.path.join(RESULTS, name)
+    return json.load(open(p)) if os.path.exists(p) else None
+
+
+def native(env, r):
+    """Native, interpretable episode metric."""
+    if env == "CartPole":
+        return r["steps"]  # steps balanced (max 500)
+    if env in ("MountainCar", "GridWorld"):
+        return r["steps"] if r["success"] else np.nan  # steps to goal
+    return r["total_cost"]
+
+
+NATIVE_LABEL = {
+    "CartPole": "steps balanced (max 500)", "MountainCar": "steps to goal", "GridWorld": "steps to goal",
+    "BusEngine": "total cost (300 steps)", "DoubleIntegrator": "total cost", "Pendulum": "total cost",
+}
+
+
+# ---------------------------------------------------------------------------
+def report_e2(lines):
+    d = load("closed_loop_compare_all.json")
+    if d is None:
+        return
+    R = d["results"]
+    lines.append(f"\n## E2. Closed-loop control at matched budget (J = {d['Js'][0]}, "
+                 f"{2 ** d['Js'][0] + 1} sequences / decision, {d['episodes']} initial states)\n")
+    fig, axes = plt.subplots(2, 3, figsize=(12, 7))
+    for ax, env in zip(axes.ravel(), ENV_ORDER):
+        rs = [r for r in R if r["env"] == env]
+        methods = list(dict.fromkeys(r["method"] for r in rs))
+        methods = [m for m in methods if not m.startswith("Policy iteration")]
+        lines.append(f"\n### {env}  (horizon N = {CONFIGS[env].N}, episode T = {CONFIGS[env].T}, "
+                     f"gamma = {make_env(env).gamma})\n")
+        hdr = "| Method | discounted cost | " + NATIVE_LABEL[env] + " | success | "
+        if env in ("GridWorld", "BusEngine"):
+            hdr += "gap to J*(x0) | "
+        hdr += "sim steps / decision | plan ms / decision |"
+        lines.append(hdr)
+        lines.append("|" + "---|" * (hdr.count("|") - 1))
+        means, errs, cols, labels = [], [], [], []
+        for m in methods:
+            mr = [r for r in rs if r["method"] == m]
+            dc = np.array([r["disc_cost"] for r in mr])
+            nat = np.array([native(env, r) for r in mr], float)
+            succ = np.mean([r["success"] for r in mr])
+            nat_s = f"{np.nanmean(nat):.1f}" if np.isfinite(nat).any() else "-"
+            row = f"| {m} | {dc.mean():.2f} ± {dc.std():.2f} | {nat_s} | {succ:.0%} | "
+            if env in ("GridWorld", "BusEngine"):
+                gap = np.array([r["disc_cost"] - r["V_star_x0"] for r in mr])
+                rel = gap / np.maximum(np.abs([r["V_star_x0"] for r in mr]), 1e-9)
+                row += f"{gap.mean():.2f} ({100 * rel.mean():.1f}%) | "
+            row += f"{np.mean([r['sim_steps_per_decision'] for r in mr]):.0f} | " \
+                   f"{1000 * np.mean([r['plan_time_per_decision'] for r in mr]):.2f} |"
+            lines.append(row)
+            means.append(dc.mean())
+            errs.append(dc.std())
+            cols.append(COLORS[canon(m)])
+            labels.append(SHORT[canon(m)])
+        y = np.arange(len(means))
+        ax.barh(y, means, xerr=errs, color=cols, height=0.7, error_kw=dict(ecolor=TXT2, lw=0.8))
+        ax.set_yticks(y, labels)
+        ax.invert_yaxis()
+        ax.set_title(env, color=TXT, loc="left", fontsize=10)
+        ax.set_xlabel("discounted cost (lower is better)")
+        ax.grid(axis="y", visible=False)
+    fig.suptitle("E2 — closed-loop discounted cost, mean ± sd over initial states", x=0.01, ha="left", color=TXT)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIGS, "e2_closed_loop.png"))
+    plt.close(fig)
+    lines.append("\n![E2](../results/deterministic/figures/e2_closed_loop.png)\n")
+
+
+# ---------------------------------------------------------------------------
+def report_e3(lines):
+    d = load("closed_loop_budget_all.json")
+    if d is None:
+        return
+    R = d["results"]
+    envs = [e for e in ENV_ORDER if any(r["env"] == e for r in R)]
+    lines.append(f"\n## E3. Budget sweep (sequences per decision = 2^J + 1, J in {d['Js']}, "
+                 f"{d['episodes']} initial states)\n")
+    lines.append("Mean discounted closed-loop cost (lower is better).\n")
+    fig, axes = plt.subplots(2, 3, figsize=(12, 7))
+    for ax, env in zip(axes.ravel(), envs):
+        rs = [r for r in R if r["env"] == env]
+        methods = list(dict.fromkeys(r["method"] for r in rs))
+        lines.append(f"\n**{env}**\n")
+        lines.append("| Method | " + " | ".join(f"J={J}" for J in d["Js"]) + " |")
+        lines.append("|---|" + "---|" * len(d["Js"]))
+        for m in methods:
+            ys = [np.mean([r["disc_cost"] for r in rs if r["method"] == m and r["J"] == J]) for J in d["Js"]]
+            sr = [np.mean([r["success"] for r in rs if r["method"] == m and r["J"] == J]) for J in d["Js"]]
+            ax.plot(d["Js"], ys, "-o", color=COLORS[m], lw=2, ms=4, label=SHORT[m])
+            lines.append(f"| {m} | " + " | ".join(f"{y:.2f} ({s:.0%})" for y, s in zip(ys, sr)) + " |")
+        dp = load("closed_loop_compare_all.json")
+        if dp:
+            v = [r["disc_cost"] for r in dp["results"] if r["env"] == env and canon(r["method"]) == "DP"]
+            if v:
+                ax.axhline(np.mean(v), color=COLORS["DP"], lw=1.2, ls="--")
+                ax.text(d["Js"][-1], np.mean(v), " DP", color=TXT2, va="center", fontsize=8)
+        ax.set_title(env, loc="left", color=TXT, fontsize=10)
+        ax.set_xlabel("J  (budget = 2^J + 1 sequences)")
+        ax.set_ylabel("discounted cost")
+    lines.append("\n(percent = success rate)\n")
+    h, l = axes.ravel()[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.03))
+    fig.suptitle("E3 — closed-loop cost vs per-decision simulation budget (dashed: DP)", x=0.01, ha="left", color=TXT)
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.savefig(os.path.join(FIGS, "e3_budget.png"))
+    plt.close(fig)
+    lines.append("\n![E3](../results/deterministic/figures/e3_budget.png)\n")
+
+
+# ---------------------------------------------------------------------------
+def report_e1(lines):
+    d = load("value_accuracy.json")
+    if d is None:
+        return
+    rows = d["rows"]
+    lines.append("\n## E1. Accuracy of J*(x) = min_l S(l, x) vs exact DP (all states)\n")
+    lines.append("Mean relative error (estimate − J*)/J* (negative = under-estimate, i.e. the estimate is "
+                 "not an achievable cost), and fraction of states whose first action is optimal.\n")
+    series = [
+        ("FS exact min", "fs_min", "fs_min_act_ok", "SLP-exact (FS + exact min)"),
+        ("FS + Alg.3 GD (model value)", "gd_model", None, "SLP-exact (FS + Alg.3 GD)"),
+        ("FS + Alg.3 GD (true S(l*))", "gd_true", "gd_ok", "SLP-exact (FS + Alg.3 GD)"),
+        ("FS + Hoelder (true S(l*))", "hold_true", "hold_ok", None),
+        ("Quadratic fit (Alg.4)", "poly", None, "SLP-approx (poly deg 2)"),
+        ("Best uniform sample", "poly_samplemin", None, "SLP-approx (sample min, ablation)"),
+        ("Random shooting", "rs", "rs_ok", "Random shooting MPC"),
+        ("CEM", "cem", "cem_ok", "CEM MPC"),
+    ]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    for ax, env in zip(axes, ["GridWorld", "BusEngine"]):
+        rs = [r for r in rows if r["env"] == env]
+        Js = sorted(set(r["J"] for r in rs))
+        lines.append(f"\n**{env}** (horizon N = {CONFIGS[env].N}; finite-horizon optimum J_N* has rel. err "
+                     f"{np.mean([(r['V_N'] - r['V_star']) / r['V_star'] for r in rs if r['J'] == Js[0]]):.2e})\n")
+        lines.append("| Estimator | " + " | ".join(f"J={J}" for J in Js) + " |")
+        lines.append("|---|" + "---|" * len(Js))
+        for label, key, okkey, col in series:
+            cells, ys = [], []
+            for J in Js:
+                sub = [r for r in rs if r["J"] == J and r.get(key) is not None]
+                if not sub:
+                    cells.append("-")
+                    ys.append(np.nan)
+                    continue
+                e = np.mean([(r[key] - r["V_star"]) / r["V_star"] for r in sub])
+                c = f"{100 * e:+.1f}%"
+                if okkey:
+                    c += f" / {np.mean([r[okkey] for r in sub]):.0%}"
+                cells.append(c)
+                ys.append(100 * e)
+            lines.append(f"| {label} | " + " | ".join(cells) + " |")
+            if col and "model value" not in label:
+                ax.plot(Js, ys, "-o", color=COLORS[col], lw=2, ms=4, label=label)
+        ax.axhline(0, color=COLORS["DP"], lw=1.2, ls="--")
+        ax.set_yscale("symlog", linthresh=1)
+        ax.set_title(env, loc="left", color=TXT, fontsize=10)
+        ax.set_xlabel("J  (2^J + 1 evaluations of S)")
+        ax.set_ylabel("mean relative error vs J* (%)")
+    lines.append("\n(cells: relative error / fraction of states with an optimal first action)\n")
+    axes[1].legend(fontsize=7, loc="upper right")
+    fig.suptitle("E1 — value-estimate error vs exact DP (dashed = J*)", x=0.01, ha="left", color=TXT)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIGS, "e1_value_accuracy.png"))
+    plt.close(fig)
+    lines.append("\n![E1](../results/deterministic/figures/e1_value_accuracy.png)\n")
+
+
+# ---------------------------------------------------------------------------
+def report_e4_e5(lines):
+    d = load("fractal_study.json")
+    if d is None:
+        return
+    lines.append("\n## E4. Optimising the Faber–Schauder expansion (J = 10, 30 states / env)\n")
+    lines.append("gap = (value found − global min of expansion) / (max − min); hit = gap < 0.1%.\n")
+    opts = [("gd_repo", "Alg.3 GD (repo)"), ("gd_paper", "Alg.3 GD (paper, η=1e-3)"),
+            ("gd_multistart", "GD ×20 restarts"), ("holder", "Hoelder fixed point (repo)"),
+            ("nodes", "exact node min")]
+    lines.append("| Env | " + " | ".join(o[1] for o in opts) + " | flat fraction of S | gain from J=16 |")
+    lines.append("|---|" + "---|" * (len(opts) + 2))
+    for env in ENV_ORDER:
+        rs = [r for r in d["e4"] if r["env"] == env]
+        if not rs:
+            continue
+        cells = [f"{np.mean([r[o + '_hit'] for r in rs]):.0%} hit, gap {np.mean([r[o + '_gap'] for r in rs]):.3f}, "
+                 f"{np.mean([r[o + '_evals'] for r in rs]):.0f} evals" for o, _ in opts]
+        lines.append(f"| {env} | " + " | ".join(cells) +
+                     f" | {np.mean([r['flat_frac'] for r in rs]):.0%} | {np.mean([r['fine_gain'] for r in rs]):.3f} |")
+
+    lines.append("\n## E5. Roughness of S(l, x) vs discount factor (CartPole, cost xᵀQx, x = [0.5,0,0,0])\n")
+    lines.append("| gamma | horizon N | empirical Hoelder exponent | strict local minima (J=10 grid) | "
+                 "Alg.3 GD hit rate | Alg.3 mean gap |")
+    lines.append("|---|---|---|---|---|---|")
+    for r in d["e5"]:
+        lines.append(f"| {r['gamma']} | {r['N']} | {r['holder_alpha']:.3f} | {r['n_local_minima']} | "
+                     f"{r['gd_hit']:.0%} | {r['gd_gap']:.3f} |")
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), gridspec_kw=dict(width_ratios=[2, 1]))
+    ramp = ["#9ec5f4", "#6fa8ec", "#4a8fe4", "#257de0", "#1a63b8", "#114a8c", "#0a3262"]
+    for (g, vals), c in zip(d["e5_curves"].items(), ramp):
+        v = np.array(vals)
+        axes[0].plot(np.linspace(0, 1, len(v)), (v - v.min()) / (v.max() - v.min()), color=c, lw=1, label=f"γ={g}")
+    axes[0].set_xlabel("life value l")
+    axes[0].set_ylabel("normalised S(l, x)")
+    axes[0].legend(ncol=4, fontsize=7)
+    axes[0].set_title("Score-life function at increasing γ", loc="left", color=TXT, fontsize=10)
+    gs = [r["gamma"] for r in d["e5"]]
+    axes[1].plot(gs, [r["holder_alpha"] for r in d["e5"]], "-o", color="#257de0", lw=2, ms=4)
+    axes[1].set_xlabel("γ")
+    axes[1].set_ylabel("empirical Hoelder exponent")
+    axes[1].set_title("Smoothness falls as γ → 1", loc="left", color=TXT, fontsize=10)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIGS, "e5_gamma_roughness.png"))
+    plt.close(fig)
+    lines.append("\n![E5](../results/deterministic/figures/e5_gamma_roughness.png)\n")
+
+
+def illustrate_fs():
+    """S(l,x) for a CartPole state and its truncated Faber-Schauder expansions."""
+    env = make_env("Pendulum")
+    x = np.array([np.pi - 0.3, 0.0])
+    N, g = CONFIGS["Pendulum"].N, env.gamma
+    fine = faber_schauder(env, x, 14, N, g)
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    l = np.linspace(0, 1, 2**14 + 1)
+    ax.plot(l, fine.node_values, color="#c3c3c3", lw=0.6, label="S(l, x)  (2^14 + 1 evaluations)")
+    for J, c in [(4, "#f47230"), (7, "#00b894"), (10, "#257de0")]:
+        fs = faber_schauder(env, x, J, N, g)
+        ll = np.linspace(0, 1, 2000)
+        ax.plot(ll, fs(ll), color=c, lw=1.5, label=f"FS expansion, J={J}")
+    ax.set_xlabel("life value l")
+    ax.set_ylabel("discounted cost")
+    ax.set_title("Pendulum, x = (π−0.3, 0): score-life function and truncated Faber–Schauder expansions",
+                 loc="left", color=TXT, fontsize=10)
+    ax.legend(fontsize=7, ncol=2)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIGS, "fs_illustration.png"))
+    plt.close(fig)
+
+
+def main():
+    lines = ["# Deterministic benchmark: generated tables\n",
+             "_Auto-generated by `deterministic_experiments/make_report.py`; see "
+             "`reports/deterministic_comparison.md` for the discussion._\n"]
+    report_e1(lines)
+    report_e2(lines)
+    report_e3(lines)
+    report_e4_e5(lines)
+    illustrate_fs()
+    out = os.path.join(os.path.dirname(RESULTS), "..", "reports", "deterministic_tables.md")
+    with open(os.path.normpath(out), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("wrote", os.path.normpath(out))
+
+
+if __name__ == "__main__":
+    main()

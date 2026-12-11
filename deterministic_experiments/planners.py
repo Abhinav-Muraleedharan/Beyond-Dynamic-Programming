@@ -231,13 +231,15 @@ class UCT(Controller):
         n = [0]
         w = [0.0]  # sum of returns (discounted cost-to-go from the node)
         used = 0
+        iters, max_iters = 0, max(1, self.budget_steps // N)  # = 2^J + 1 simulations
 
         def q_of(ch):
             return edge_c[ch] + g * (w[ch] / max(n[ch], 1))
 
-        while used < self.budget_steps:
+        while used < self.budget_steps and iters < max_iters:
             paths, leaves_new = [], []
-            nb = max(1, min(self.batch, math.ceil((self.budget_steps - used) / (N + 1))))
+            nb = max(1, min(self.batch, math.ceil((self.budget_steps - used) / (N + 1)), max_iters - iters))
+            iters += nb  # re-visiting solved terminal nodes costs no transitions but still counts
             for _ in range(nb):
                 node = 0
                 path = [0]

@@ -232,11 +232,12 @@ class SLPPlus(Controller):
     Theorem-1 warm start."""
 
     def __init__(self, budget, N, gamma, M, optimizer="soo", durations="geo", tail="hold",
-                 warm=True, name=None, tail_fine=None):
+                 warm=True, name=None, tail_fine=None, portfolio=None):
         """tail: interval representative ("hold", "zero" or "random"); tail_fine: representative used
         by the portfolio's one-step-per-digit tree (defaults to tail)."""
         self.budget, self.N, self.gamma, self.tail = budget, N, gamma, tail
         self.tail_fine = tail if tail_fine is None else tail_fine
+        self.portfolio = portfolio
         self.optimizer, self.warm = optimizer, warm
         self.dur = duration_schedule(N, M, budget, durations)
         self.name = name or "SLP+ (SOO, multi-scale, hold, warm)"
@@ -265,11 +266,27 @@ class SLPPlus(Controller):
         return seq, v, n
 
     def _portfolio(self, env, x, rng, b):
-        """Split the budget over three encodings of l and keep the lowest S: SOO on the multi-scale
-        tree, SOO on the one-step-per-digit tree, and uniformly random life values."""
+        """Split the budget over several encodings of l and keep the lowest S.
+
+        Default (portfolio=None): SOO on the multi-scale tree, SOO on the one-step-per-digit tree, and
+        uniformly random life values.  `portfolio` may instead list (durations, tail) trees, e.g.
+        (("geo", "hold"), ("1", "hold"), ("1", "random")); the budget is split equally and any
+        remainder goes to the last tree."""
         M = env.n_actions
         cands = []
         n_tot = 0
+        if self.portfolio is not None:
+            trees = list(self.portfolio)
+            for i, (dm, tail) in enumerate(trees):
+                durs = self.dur if dm == "geo" else duration_schedule(self.N, M, b, dm)
+                opt = TreeOptimizer(env, x, self.N, self.gamma, durs, tail, rng)
+                share = (b - n_tot) if i == len(trees) - 1 else int(b / len(trees))
+                opt.soo(share)
+                s_, v_ = opt.best()
+                cands.append((v_, s_))
+                n_tot += opt.n_evals
+            v, seq = min(cands, key=lambda t: t[0])
+            return seq, v, n_tot
         for durs, tail, share in ((self.dur, self.tail, 1 / 3),
                                   (duration_schedule(self.N, M, b, "1"), self.tail_fine, 1 / 3)):
             opt = TreeOptimizer(env, x, self.N, self.gamma, durs, tail, rng)

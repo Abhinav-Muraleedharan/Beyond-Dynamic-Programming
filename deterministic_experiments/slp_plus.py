@@ -70,8 +70,13 @@ def duration_schedule(N, M, budget, mode="geo"):
     return np.asarray(out, dtype=np.int64)
 
 
-def prefixes_to_sequences(prefixes, N, durations, tail="hold"):
-    """Expand digit prefixes into length-N action sequences."""
+def prefixes_to_sequences(prefixes, N, durations, tail="hold", rng=None):
+    """Expand digit prefixes into length-N action sequences.
+
+    tail: "hold" repeats the last prefix digit, "zero" pads with action 0 (the dyadic left end point
+    of the interval), "random" draws the remaining digits uniformly -- i.e. the sequence of a
+    uniformly random life value inside the interval I(prefix) (requires rng and M via `M` below).
+    """
     out = np.zeros((len(prefixes), N), dtype=np.int64)
     cum = np.concatenate([[0], np.cumsum(durations)])
     for k, p in enumerate(prefixes):
@@ -80,7 +85,15 @@ def prefixes_to_sequences(prefixes, N, durations, tail="hold"):
         if d:
             out[k, :n] = np.repeat(np.asarray(p, dtype=np.int64), durations[:d])[:n]
         if n < N:
-            out[k, n:] = p[-1] if (tail == "hold" and d) else 0
+            if tail == "hold" and d:
+                out[k, n:] = p[-1]
+            elif isinstance(tail, tuple) and tail[0] == "random":
+                M = tail[1]
+                nd = len(durations) - d
+                digs = rng.integers(0, M, nd)
+                out[k, n:] = np.repeat(digs, durations[d:])[: N - n]
+            else:
+                out[k, n:] = 0
     return out
 
 
@@ -98,20 +111,24 @@ class TreeOptimizer:
         self.M = env.n_actions
         self.rng = rng or np.random.default_rng(0)
         self.n_evals = 0
-        self.P, self.V, self.D, self.expanded = [], [], [], []
+        self.P, self.V, self.D, self.S, self.expanded = [], [], [], [], []
+        self._tail = ("random", self.M) if tail == "random" else tail
 
-    def _reuse_digit(self, p):
-        return p[-1] if self.tail == "hold" else 0
+    def _reuse_digit(self, i):
+        """Digit d of node i's representative sequence: the child that contains it inherits it."""
+        t = int(self.cum[self.D[i]])
+        return int(self.S[i][t]) if t < self.N else 0
 
     def _eval(self, prefixes):
-        seqs = prefixes_to_sequences(prefixes, self.N, self.dur, self.tail)
+        seqs = prefixes_to_sequences(prefixes, self.N, self.dur, self._tail, self.rng)
         self.n_evals += len(prefixes)
-        return rollout_costs(self.env, self.x, seqs, self.g)
+        return seqs, rollout_costs(self.env, self.x, seqs, self.g)
 
-    def _add(self, p, v):
+    def _add(self, p, v, seq):
         self.P.append(p)
         self.V.append(float(v))
         self.D.append(len(p))
+        self.S.append(seq)
         self.expanded.append(False)
 
     def _expand(self, idx):
@@ -120,22 +137,23 @@ class TreeOptimizer:
         for i in idx:
             self.expanded[i] = True
             p = self.P[i]
-            ru = self._reuse_digit(p)
-            self._add(p + (ru,), self.V[i])  # same representative sequence: no rollout
+            ru = self._reuse_digit(i)
+            self._add(p + (ru,), self.V[i], self.S[i])  # same representative sequence: no rollout
             for a in range(self.M):
                 if a != ru:
                     new_p.append(p + (a,))
                     parents.append(i)
         if new_p:
-            vals = self._eval(new_p)
-            for p, v in zip(new_p, vals):
-                self._add(p, v)
+            seqs, vals = self._eval(new_p)
+            for p, v, q in zip(new_p, vals, seqs):
+                self._add(p, v, q)
         return parents, new_p
 
     def _init(self):
         roots = [(a,) for a in range(self.M)]
-        for p, v in zip(roots, self._eval(roots)):
-            self._add(p, v)
+        seqs, vals = self._eval(roots)
+        for p, v, q in zip(roots, vals, seqs):
+            self._add(p, v, q)
 
     def _leaf_mask(self):
         D = np.asarray(self.D)
@@ -192,12 +210,13 @@ class TreeOptimizer:
         d = min(d, self.max_depth)
         idx = np.arange(self.M**d)
         prefixes = [tuple(int((i // self.M ** (d - 1 - t)) % self.M) for t in range(d)) for i in idx]
-        for p, v in zip(prefixes, self._eval(prefixes)):
-            self._add(p, v)
+        seqs, vals = self._eval(prefixes)
+        for p, v, q in zip(prefixes, vals, seqs):
+            self._add(p, v, q)
 
     def best(self):
         j = int(np.argmin(self.V))
-        return prefixes_to_sequences([self.P[j]], self.N, self.dur, self.tail)[0], self.V[j]
+        return self.S[j], self.V[j]
 
 
 class SLPPlus(Controller):

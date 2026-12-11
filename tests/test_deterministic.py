@@ -151,29 +151,40 @@ def test_prefix_encoding_hold_and_durations():
     assert z[0].tolist() == [1, 0, 0, 1, 1, 1, 0, 0]
 
 
+def test_random_tail_is_a_point_in_the_interval():
+    """A random representative starts with the prefix and keeps the digit structure afterwards."""
+    d = np.array([1, 2, 2, 2, 2])
+    rng = np.random.default_rng(0)
+    seqs = SP.prefixes_to_sequences([(2, 1)] * 50, 9, d, tail=("random", 3), rng=rng)
+    assert (seqs[:, :3] == [2, 1, 1]).all()
+    assert (seqs[:, 3] == seqs[:, 4]).all() and (seqs[:, 5] == seqs[:, 6]).all()
+    assert len({tuple(s) for s in seqs}) > 10  # tails actually vary
+
+
 @pytest.mark.parametrize("schedule", ["geo", "fixed", "1"])
 def test_duration_schedule_covers_horizon(schedule):
     for N, M, B in [(100, 2, 1025), (200, 3, 1025), (60, 4, 17)]:
         assert SP.duration_schedule(N, M, B, schedule).sum() >= N
 
 
-@pytest.mark.parametrize("optimizer", ["soo", "bnb"])
-def test_tree_search_finds_finite_horizon_optimum(optimizer):
+@pytest.mark.parametrize("optimizer,tail", [("soo", "hold"), ("bnb", "hold"), ("soo", "random")])
+def test_tree_search_finds_finite_horizon_optimum(optimizer, tail):
     env = E.BusEngine(n_states=12, RC=20.0)
     N = 8
     VN = finite_horizon_dp(env.T, env.C, env.gamma, N)
     for x in [0, 5, 11]:
-        opt = SP.TreeOptimizer(env, x, N, env.gamma, np.ones(N, dtype=np.int64), "hold",
+        opt = SP.TreeOptimizer(env, x, N, env.gamma, np.ones(N, dtype=np.int64), tail,
                                np.random.default_rng(0))
         getattr(opt, optimizer)(10_000)  # budget > full tree: must be exact
         _, v = opt.best()
         assert np.isclose(v, VN[x])
 
 
-def test_slp_plus_value_is_achievable():
+@pytest.mark.parametrize("tail", ["hold", "random"])
+def test_slp_plus_value_is_achievable(tail):
     env = E.Pendulum()
     x = np.array([2.5, 0.0])
-    c = SP.SLPPlus(257, 60, env.gamma, 3, optimizer="portfolio")
+    c = SP.SLPPlus(257, 60, env.gamma, 3, optimizer="portfolio", tail=tail)
     seq, v, n = c.plan(env, x, np.random.default_rng(0))
     assert n <= 257
     assert np.isclose(v, rollout_costs(env, x, seq[None], env.gamma)[0])

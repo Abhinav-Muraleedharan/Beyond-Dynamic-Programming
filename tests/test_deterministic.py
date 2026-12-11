@@ -6,6 +6,7 @@ import pytest
 from deterministic_experiments import envs as E
 from deterministic_experiments import slp
 from deterministic_experiments.baselines import finite_horizon_dp, policy_iteration, value_iteration
+from deterministic_experiments.envs import rollout_costs
 from src.utils.fractal import Fractal
 
 
@@ -130,3 +131,49 @@ def test_tabular_dp_consistency():
         for x in env.valid_states[:10]:
             s = slp.score_life(env, x, np.random.default_rng(0).random(100), 300, env.gamma)
             assert (s >= V[x] - 1e-6).all()
+
+
+# ---------------------------------------------------------------------------
+# SLP+ (improved algorithms)
+# ---------------------------------------------------------------------------
+
+from deterministic_experiments import slp_plus as SP
+
+
+def test_prefix_encoding_hold_and_durations():
+    d = np.array([1, 2, 3])
+    seqs = SP.prefixes_to_sequences([(), (1,), (1, 0), (2, 0, 1)], 8, d, tail="hold")
+    assert seqs[0].tolist() == [0] * 8
+    assert seqs[1].tolist() == [1] * 8
+    assert seqs[2].tolist() == [1, 0, 0, 0, 0, 0, 0, 0]
+    assert seqs[3].tolist() == [2, 0, 0, 1, 1, 1, 1, 1]
+    z = SP.prefixes_to_sequences([(1, 0, 1)], 8, d, tail="zero")
+    assert z[0].tolist() == [1, 0, 0, 1, 1, 1, 0, 0]
+
+
+@pytest.mark.parametrize("schedule", ["geo", "fixed", "1"])
+def test_duration_schedule_covers_horizon(schedule):
+    for N, M, B in [(100, 2, 1025), (200, 3, 1025), (60, 4, 17)]:
+        assert SP.duration_schedule(N, M, B, schedule).sum() >= N
+
+
+@pytest.mark.parametrize("optimizer", ["soo", "bnb"])
+def test_tree_search_finds_finite_horizon_optimum(optimizer):
+    env = E.BusEngine(n_states=12, RC=20.0)
+    N = 8
+    VN = finite_horizon_dp(env.T, env.C, env.gamma, N)
+    for x in [0, 5, 11]:
+        opt = SP.TreeOptimizer(env, x, N, env.gamma, np.ones(N, dtype=np.int64), "hold",
+                               np.random.default_rng(0))
+        getattr(opt, optimizer)(10_000)  # budget > full tree: must be exact
+        _, v = opt.best()
+        assert np.isclose(v, VN[x])
+
+
+def test_slp_plus_value_is_achievable():
+    env = E.Pendulum()
+    x = np.array([2.5, 0.0])
+    c = SP.SLPPlus(257, 60, env.gamma, 3, optimizer="portfolio")
+    seq, v, n = c.plan(env, x, np.random.default_rng(0))
+    assert n <= 257
+    assert np.isclose(v, rollout_costs(env, x, seq[None], env.gamma)[0])

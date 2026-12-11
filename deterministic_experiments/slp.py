@@ -358,3 +358,22 @@ class TablePolicy(Controller):
 
     def act(self, env, x, rng):
         return int(self.policy_fn(x)), self.cost_per_step
+
+
+class MeanRollout(Controller):
+    """Ablation: argmin_a g(x,a) + gamma * MEAN_l S(l, f(x,a)) over uniform l, i.e. the classic
+    Monte-Carlo random-rollout heuristic. Used to test what drives approximate SLP's performance."""
+
+    name = "Mean random-rollout Q (ablation)"
+
+    def __init__(self, n, N, gamma):
+        self.n, self.N, self.gamma = n, N, gamma
+
+    def act(self, env, x, rng):
+        M = env.n_actions
+        Xb = np.full(M, x, dtype=np.int64) if env.tabular else np.repeat(np.asarray(x)[None], M, 0)
+        Xn, c, d = env.step(Xb, np.arange(M))
+        Q = np.array([c[a] if d[a] else
+                      c[a] + self.gamma * score_life(env, Xn[a], rng.uniform(0, 1, self.n), self.N, self.gamma).mean()
+                      for a in range(M)])
+        return int(np.argmin(Q)), M * (self.n * self.N + 1)

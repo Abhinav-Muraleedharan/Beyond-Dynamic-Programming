@@ -131,6 +131,16 @@ def report_e2(lines):
     lines.append("\n![E2](../results/deterministic/figures/e2_closed_loop.png)\n")
 
 
+def dp_reference(env_name, episodes):
+    """Mean discounted cost of the DP policy on exactly the E3 initial states."""
+    from .common import make_controllers, run_episode
+    env, ctrls = make_controllers(env_name, J=2, dp=True)
+    ctrl = next(c for c in ctrls if canon(c.name) == "DP")
+    X0 = env.sample_initial_states(episodes, np.random.default_rng(12345))
+    return float(np.mean([run_episode(env, ctrl, int(x) if env.tabular else x, CONFIGS[env_name].T, 0)["disc_cost"]
+                          for x in X0]))
+
+
 # ---------------------------------------------------------------------------
 def report_e3(lines):
     d = load("closed_loop_budget_all.json")
@@ -153,12 +163,10 @@ def report_e3(lines):
             sr = [np.mean([r["success"] for r in rs if r["method"] == m and r["J"] == J]) for J in d["Js"]]
             ax.plot(d["Js"], ys, "-o", color=COLORS[m], lw=2, ms=4, label=SHORT[m])
             lines.append(f"| {m} | " + " | ".join(f"{y:.2f} ({s:.0%})" for y, s in zip(ys, sr)) + " |")
-        dp = load("closed_loop_compare_all.json")
-        if dp:
-            v = [r["disc_cost"] for r in dp["results"] if r["env"] == env and canon(r["method"]) == "DP"]
-            if v:
-                ax.axhline(np.mean(v), color=COLORS["DP"], lw=1.2, ls="--")
-                ax.text(d["Js"][-1], np.mean(v), " DP", color=TXT2, va="center", fontsize=8)
+        v = dp_reference(env, d["episodes"])
+        lines.append(f"| DP reference (same initial states) | {v:.2f} | | | | |")
+        ax.axhline(v, color=COLORS["DP"], lw=1.2, ls="--")
+        ax.text(d["Js"][-1], v, " DP", color=TXT2, va="center", fontsize=8)
         ax.set_title(env, loc="left", color=TXT, fontsize=10)
         ax.set_xlabel("J  (budget = 2^J + 1 sequences)")
         ax.set_ylabel("discounted cost")

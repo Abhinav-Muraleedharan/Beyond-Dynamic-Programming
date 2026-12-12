@@ -3,7 +3,9 @@ F1 / F2: final benchmark of the paper's SLP algorithms, the improved SLP+ and a 
 planning / control baselines on 8 deterministic environments, at a matched simulation budget.
 
   F1 (--mode main):   J = 10 (1025 rollouts of horizon N per decision), 50 initial states
-  F2 (--mode budget): J in {6, 8, 10, 12}, 20 initial states, main methods only
+  F2 (--mode budget): J in {4, 6, 8}, first 20 F1 initial states, main methods only
+                      (the J = 10 point is taken from F1: same states, same seeds)
+  posthoc:            J = 10, 50 states, the post-hoc sensitivity row only
 
 Results are written per environment to results/deterministic/final/<mode>_<env>.json, so the
 run can be resumed (existing files are skipped unless --force).
@@ -105,7 +107,8 @@ def main():
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
     eps = args.episodes or (20 if args.mode == "budget" else 50)
-    Js = [6, 8, 10, 12] if args.mode == "budget" else [10]
+    # F2: J = 10 is not re-run -- it is identical to F1 on the first 20 states (same states and seeds)
+    Js = [4, 6, 8] if args.mode == "budget" else [10]
     for e in args.envs:
         path = os.path.join(OUT, f"{args.mode}_{e}.json")
         if os.path.exists(path) and not args.force:

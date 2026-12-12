@@ -210,15 +210,33 @@ def fig_main(data):
         g = by_method(data[env]["results"])
         ms = sorted(g, key=order_key)
         y = np.arange(len(ms))
-        for i, m in enumerate(ms):
+        stats = {}
+        for m in ms:
             c = np.array([r["disc_cost"] for r in g[m]])
-            lo, hi = boot_ci(c)
+            stats[m] = (c.mean(), *boot_ci(c))
+        # x-range from all methods except the paper's Alg. 3 GD (an outlier that hides the rest);
+        # points outside the range are drawn as an arrow at the edge with their value
+        core = [v for m, v in stats.items() if "Alg.3" not in m]
+        xmin = min(v[1] for v in core)
+        xmax = max(v[2] for v in core)
+        pad = 0.08 * (xmax - xmin if xmax > xmin else abs(xmax) + 1)
+        xmin, xmax = xmin - pad, xmax + pad
+        for i, m in enumerate(ms):
+            mean, lo, hi = stats[m]
             col = FAMILY[family(m)][0]
-            ax.plot([lo, hi], [i, i], color=col, lw=2, solid_capstyle="round")
-            ax.plot(c.mean(), i, "o", ms=6, color=col, mec="white", mew=1.2)
+            if mean > xmax or mean < xmin:
+                edge = xmax if mean > xmax else xmin
+                ax.annotate(f"{mean:.3g}", xy=(edge, i), xytext=(edge - 0.12 * (xmax - xmin) * np.sign(mean - edge), i),
+                            fontsize=7, color=TXT2, va="center", ha="right" if mean > xmax else "left",
+                            arrowprops=dict(arrowstyle="->", color=col, lw=1.2))
+                continue
+            ax.plot([max(lo, xmin), min(hi, xmax)], [i, i], color=col, lw=2, solid_capstyle="round")
+            ax.plot(mean, i, "o", ms=6, color=col, mec="white", mew=1.2)
+        ax.set_xlim(xmin, xmax)
         if SLP_OURS in g:
-            ax.axvline(np.mean([r["disc_cost"] for r in g[SLP_OURS]]), color=FAMILY["ours"][0], lw=0.8, ls=":")
-        ax.set_yticks(y, [m.replace(" (paper)", "").replace(" (ours)", "") for m in ms], fontsize=7.5)
+            ax.axvline(stats[SLP_OURS][0], color=FAMILY["ours"][0], lw=0.8, ls=":")
+        ax.set_yticks(y, [m.replace(" (paper)", "").replace(" (ours)", "").replace("(ours, post-hoc)", "(post-hoc)")
+                          for m in ms], fontsize=7.5)
         ax.invert_yaxis()
         ax.set_title(env, loc="left", fontsize=10, color=TXT)
         ax.set_xlabel("discounted cost (lower is better)", fontsize=8)
@@ -276,7 +294,7 @@ def fig_budget(data, ref):
         ax.axis("off")
     h, lab = axes.ravel()[0].get_legend_handles_labels()
     fig.legend(h, lab, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.03), fontsize=9)
-    fig.suptitle("F2 - cost vs per-decision budget (J = 6, 8, 10, 12)", x=0.01, ha="left", fontsize=12)
+    fig.suptitle("F2 - cost vs per-decision budget (J = 4, 6, 8, 10; 20 initial states)", x=0.01, ha="left", fontsize=12)
     fig.tight_layout(rect=(0, 0.04, 1, 0.97))
     fig.savefig(os.path.join(FIGS, "f2_budget.png"), dpi=170)
     plt.close(fig)
@@ -296,6 +314,11 @@ def main():
         if dp:
             ref[env] = float(np.mean(dp))
     budget = load("budget")
+    for env, d in budget.items():  # J = 10 point of F2 = F1 on the same first 20 states and seeds
+        if env in data:
+            d["results"] = d["results"] + [r for r in data[env]["results"]
+                                           if r["episode"] < d["episodes"] and r["J"] == 10]
+            d["Js"] = sorted(set(d["Js"]) | {10})
     if budget:
         lines += fig_budget(budget, ref)
         lines.append("\n_F2 uses the first 20 of the 50 F1 initial states; the DP line is the DP "

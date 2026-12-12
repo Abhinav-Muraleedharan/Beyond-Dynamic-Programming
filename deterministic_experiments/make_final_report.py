@@ -186,11 +186,20 @@ def main_tables(data):
                    f"{1e3 * np.mean([r['plan_time_per_decision'] for r in rs]):.1f} |"
             lines.append(row)
         planners = [m for m in ms if not (m.startswith("DP") or m.startswith("LQR"))]
-        order = sorted(planners, key=lambda m: means[m])
-        for k, m in enumerate(order):
-            ranks[m].append(k + 1)
+        # Ranks are over the pre-registered methods; the post-hoc variant is ranked in place of SLP+,
+        # so its presence does not shift anyone else's rank.
+        main = [m for m in planners if "post-hoc" not in m]
+        # ties (e.g. CartPole, where many methods balance for all 500 steps) get their average rank;
+        # means are rounded so that floating-point noise does not break ties
+        from scipy.stats import rankdata
+        def rank_of(group):
+            return dict(zip(group, rankdata([round(means[m], 6) for m in group])))
+        for m, r in rank_of(main).items():
+            ranks[m].append(r)
+        for ph in [m for m in planners if "post-hoc" in m]:
+            ranks[ph].append(rank_of([m for m in main if m != SLP_OURS] + [ph])[ph])
     lines += ["\n## Summary across environments\n",
-              "| Method | envs | mean rank (1 = best planner) | SLP+ better / no diff. / worse |",
+              "| Method | envs | mean rank (1 = best planner; ties averaged; post-hoc row ranked in place of SLP+) | SLP+ better / no diff. / worse |",
               "|---|---|---|---|"]
     for m in sorted(ranks, key=lambda m: np.mean(ranks[m])):
         w = wins.get(m)

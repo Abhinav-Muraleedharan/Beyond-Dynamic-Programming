@@ -164,22 +164,22 @@ Matched budget: J = 10, i.e. 1025 rollouts of horizon N (or the same number of s
 
 ## Summary across environments
 
-| Method | envs | mean rank (1 = best planner) | SLP+ better / no diff. / worse |
+| Method | envs | mean rank (1 = best planner; ties averaged; post-hoc row ranked in place of SLP+) | SLP+ better / no diff. / worse |
 |---|---|---|---|
-| SLP+ (ours) | 8 | 3.50 | - |
-| SLP+ triple portfolio (ours, post-hoc) | 8 | 4.00 | 0 / 7 / 1 |
-| MPPI | 8 | 4.88 | 2 / 4 / 2 |
-| CEM + warm start | 8 | 4.88 | 2 / 3 / 3 |
-| iLQR (quantised) | 3 | 5.67 | 1 / 0 / 2 |
-| Random shooting + warm start | 8 | 7.00 | 3 / 5 / 0 |
-| CEM | 8 | 7.12 | 2 / 5 / 1 |
-| SLP-approx, quadratic (paper) | 8 | 7.62 | 5 / 1 / 2 |
-| SLP-approx+ (ours) | 8 | 7.75 | 5 / 2 / 1 |
-| SLP-exact, node min (paper) | 8 | 7.88 | 5 / 2 / 1 |
-| Random shooting | 8 | 8.50 | 5 / 3 / 0 |
-| OPD | 8 | 8.50 | 5 / 1 / 2 |
-| MCTS (UCT) | 8 | 10.38 | 6 / 2 / 0 |
-| SLP-exact, Alg.3 GD (paper) | 8 | 12.12 | 8 / 0 / 0 |
+| SLP+ (ours) | 8 | 3.31 | - |
+| SLP+ triple portfolio (ours, post-hoc) | 8 | 3.81 | 0 / 7 / 1 |
+| CEM + warm start | 8 | 3.88 | 2 / 3 / 3 |
+| MPPI | 8 | 3.88 | 2 / 4 / 2 |
+| iLQR (quantised) | 3 | 5.33 | 1 / 0 / 2 |
+| CEM | 8 | 6.12 | 2 / 5 / 1 |
+| Random shooting + warm start | 8 | 6.38 | 3 / 5 / 0 |
+| SLP-exact, node min (paper) | 8 | 7.06 | 5 / 2 / 1 |
+| OPD | 8 | 7.12 | 5 / 1 / 2 |
+| SLP-approx, quadratic (paper) | 8 | 7.19 | 5 / 1 / 2 |
+| SLP-approx+ (ours) | 8 | 7.62 | 5 / 2 / 1 |
+| Random shooting | 8 | 7.88 | 5 / 3 / 0 |
+| MCTS (UCT) | 8 | 8.81 | 6 / 2 / 0 |
+| SLP-exact, Alg.3 GD (paper) | 8 | 11.62 | 8 / 0 / 0 |
 
 ## F2. Budget sweep (mean discounted cost; columns = J)
 
@@ -248,6 +248,19 @@ Matched budget: J = 10, i.e. 1025 rollouts of horizon N (or the same number of s
 | OPD | 86.60 | 86.60 | 86.60 | 86.60 |
 | SLP-exact, node min (paper) | 76.98 | 76.98 | 76.98 | 76.98 |
 | MCTS (UCT) | 86.60 | 86.60 | 86.60 | 86.60 |
+
+**CartPole**
+
+| Method | J=4 | J=6 | J=8 | J=10 |
+|---|---|---|---|---|
+| SLP+ (ours) | -49.51 | -50.00 | -49.91 | -50.00 |
+| CEM + warm start | -50.00 | -50.00 | -50.00 | -50.00 |
+| SLP-approx+ (ours) | -49.08 | -49.91 | -49.99 | -50.00 |
+| Random shooting | -49.22 | -49.69 | -49.97 | -50.00 |
+| MPPI | -48.45 | -49.99 | -50.00 | -50.00 |
+| OPD | -41.51 | -41.53 | -41.53 | -41.56 |
+| SLP-exact, node min (paper) | -42.32 | -45.57 | -50.00 | -47.83 |
+| MCTS (UCT) | -20.70 | -49.99 | -49.99 | -49.99 |
 
 _F2 uses the first 20 of the 50 F1 initial states; the DP line is the DP policy's mean cost on exactly those 20 states._
 

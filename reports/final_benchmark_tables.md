@@ -10,18 +10,19 @@ Matched budget: J = 10, i.e. 1025 rollouts of horizon N (or the same number of s
 | Method | discounted cost (95% CI) | success | steps to goal | gap to J* | vs SLP+ | sims / decision | ms / decision |
 |---|---|---|---|---|---|---|---|
 | **SLP+ (ours)** | 9.84 [8.48, 11.15] | 100% | 16.1 | +17.9% |  | 61,500 | 30.3 |
-| SLP-approx+ (ours) | 11.40 [9.56, 13.22] | 64% | 9.5 | +33.3% | = (p=0.1) | 61,444 | 2.6 |
-| SLP-exact, Alg.3 GD (paper) | 17.23 [15.85, 18.41] | 16% | 11.1 | +148.8% | + (p=9.3e-09) | 61,500 | 5.5 |
-| SLP-exact, node min (paper) | 15.19 [13.17, 17.07] | 24% | 3.1 | +79.8% | + (p=7.8e-08) | 61,500 | 1.7 |
-| SLP-approx, quadratic (paper) | 12.08 [10.59, 13.51] | 86% | 19.0 | +61.0% | + (p=5.7e-06) | 61,444 | 4.1 |
-| Random shooting | 10.22 [8.83, 11.54] | 100% | 16.9 | +22.5% | = (p=0.33) | 61,500 | 1.5 |
-| Random shooting + warm start | 9.91 [8.60, 11.14] | 100% | 15.6 | +19.2% | = (p=0.45) | 61,500 | 1.7 |
-| CEM | 10.43 [8.95, 11.83] | 98% | 17.3 | +23.9% | = (p=0.41) | 61,440 | 5.3 |
-| CEM + warm start | 10.16 [8.79, 11.48] | 100% | 16.5 | +21.2% | = (p=0.41) | 61,440 | 4.6 |
-| MPPI | 10.03 [8.71, 11.26] | 100% | 15.7 | +20.6% | = (p=0.45) | 61,440 | 5.0 |
-| OPD | 14.64 [12.57, 16.56] | 28% | 3.5 | +69.4% | + (p=1.5e-07) | 44,357 | 24.2 |
-| MCTS (UCT) | 12.01 [10.33, 13.59] | 96% | 22.8 | +41.6% | + (p=4.2e-06) | 21,650 | 115.1 |
-| DP (value iteration) | 8.00 [7.07, 8.85] | 100% | 10.6 | -0.0% | - (p=3e-07) | 0 | 0.0 |
+| SLP+ triple portfolio (ours, post-hoc) | 10.06 [8.69, 11.34] | 100% | 16.2 | +20.7% | = (p=0.77) | 61,431 | 26.2 |
+| SLP-approx+ (ours) | 11.40 [9.56, 13.22] | 64% | 9.5 | +33.3% | = (p=0.12) | 61,444 | 2.6 |
+| SLP-exact, Alg.3 GD (paper) | 17.23 [15.85, 18.41] | 16% | 11.1 | +148.8% | + (p=1e-08) | 61,500 | 5.5 |
+| SLP-exact, node min (paper) | 15.19 [13.17, 17.07] | 24% | 3.1 | +79.8% | + (p=8.5e-08) | 61,500 | 1.7 |
+| SLP-approx, quadratic (paper) | 12.08 [10.59, 13.51] | 86% | 19.0 | +61.0% | + (p=6.5e-06) | 61,444 | 4.1 |
+| Random shooting | 10.22 [8.83, 11.54] | 100% | 16.9 | +22.5% | = (p=0.39) | 61,500 | 1.5 |
+| Random shooting + warm start | 9.91 [8.60, 11.14] | 100% | 15.6 | +19.2% | = (p=0.77) | 61,500 | 1.7 |
+| CEM | 10.43 [8.95, 11.83] | 98% | 17.3 | +23.9% | = (p=0.51) | 61,440 | 5.3 |
+| CEM + warm start | 10.16 [8.79, 11.48] | 100% | 16.5 | +21.2% | = (p=0.51) | 61,440 | 4.6 |
+| MPPI | 10.03 [8.71, 11.26] | 100% | 15.7 | +20.6% | = (p=0.68) | 61,440 | 5.0 |
+| OPD | 14.64 [12.57, 16.56] | 28% | 3.5 | +69.4% | + (p=1.6e-07) | 44,357 | 24.2 |
+| MCTS (UCT) | 12.01 [10.33, 13.59] | 96% | 22.8 | +41.6% | + (p=4.8e-06) | 21,650 | 115.1 |
+| DP (value iteration) | 8.00 [7.07, 8.85] | 100% | 10.6 | -0.0% | - (p=3.4e-07) | 0 | 0.0 |
 
 ## BusEngine  (50 initial states)
 
@@ -135,22 +136,42 @@ Matched budget: J = 10, i.e. 1025 rollouts of horizon N (or the same number of s
 | MCTS (UCT) | 94.77 [94.47, 95.00] | 12% | 256.5 | = (p=0.082) | 116,141 | 625.1 |
 | DP (grid VI, 225625 cells) | 56.54 [55.07, 58.04] | 100% | 83.7 | - (p=1.1e-08) | 0 | 0.3 |
 
+## CartPoleSwingUp  (50 initial states)
+
+| Method | discounted cost (95% CI) | success | vs SLP+ | sims / decision | ms / decision |
+|---|---|---|---|---|---|
+| **SLP+ (ours)** | 37.83 [37.28, 38.39] | 90% |  | 102,500 | 198.1 |
+| SLP-approx+ (ours) | 41.86 [41.61, 42.12] | 100% | + (p=3e-13) | 102,303 | 13.7 |
+| SLP-exact, Alg.3 GD (paper) | 92.28 [90.28, 94.20] | 0% | + (p=2.3e-14) | 102,500 | 9.2 |
+| SLP-exact, node min (paper) | 41.80 [41.17, 42.44] | 96% | + (p=6.4e-10) | 102,500 | 8.8 |
+| SLP-approx, quadratic (paper) | 43.80 [43.24, 44.38] | 100% | + (p=1.8e-13) | 102,303 | 14.4 |
+| Random shooting | 45.34 [44.16, 46.54] | 92% | + (p=3.6e-13) | 102,500 | 8.6 |
+| Random shooting + warm start | 43.93 [42.95, 44.86] | 96% | + (p=1.1e-12) | 102,500 | 8.6 |
+| CEM | 41.25 [40.55, 41.92] | 100% | + (p=3.9e-08) | 102,400 | 18.6 |
+| CEM + warm start | 39.69 [39.02, 40.35] | 100% | + (p=0.0008) | 102,400 | 18.4 |
+| MPPI | 39.21 [38.64, 39.80] | 98% | + (p=0.0024) | 102,400 | 13.7 |
+| OPD | 39.69 [39.52, 39.86] | 100% | + (p=1.3e-06) | 102,498 | 123.7 |
+| MCTS (UCT) | 46.13 [45.38, 46.98] | 100% | + (p=3.9e-14) | 90,344 | 251.0 |
+| iLQR (quantised) | 61.63 [60.16, 63.14] | 6% | + (p=2.3e-14) | 26,462 | 12.9 |
+| DP (grid VI, 216225 cells) | 35.22 [35.03, 35.41] | 100% | - (p=5.3e-11) | 0 | 0.2 |
+
 ## Summary across environments
 
 | Method | envs | mean rank (1 = best planner) | SLP+ better / no diff. / worse |
 |---|---|---|---|
-| iLQR (quantised) | 2 | 2.00 | 0 / 0 / 2 |
-| SLP+ (ours) | 7 | 3.29 | - |
-| CEM + warm start | 7 | 4.43 | 1 / 3 / 3 |
-| MPPI | 7 | 4.86 | 1 / 4 / 2 |
-| Random shooting + warm start | 7 | 5.86 | 2 / 5 / 0 |
-| CEM | 7 | 6.43 | 1 / 5 / 1 |
-| SLP-approx, quadratic (paper) | 7 | 6.71 | 4 / 1 / 2 |
-| SLP-approx+ (ours) | 7 | 6.86 | 4 / 2 / 1 |
-| Random shooting | 7 | 7.14 | 4 / 3 / 0 |
-| SLP-exact, node min (paper) | 7 | 7.29 | 4 / 2 / 1 |
-| OPD | 7 | 8.29 | 4 / 1 / 2 |
-| MCTS (UCT) | 7 | 9.14 | 5 / 2 / 0 |
-| SLP-exact, Alg.3 GD (paper) | 7 | 10.86 | 7 / 0 / 0 |
+| SLP+ (ours) | 8 | 3.00 | - |
+| SLP+ triple portfolio (ours, post-hoc) | 1 | 4.00 | 0 / 1 / 0 |
+| CEM + warm start | 8 | 4.38 | 2 / 3 / 3 |
+| MPPI | 8 | 4.50 | 2 / 4 / 2 |
+| iLQR (quantised) | 3 | 5.33 | 1 / 0 / 2 |
+| Random shooting + warm start | 8 | 6.25 | 3 / 5 / 0 |
+| CEM | 8 | 6.38 | 2 / 5 / 1 |
+| SLP-approx+ (ours) | 8 | 7.00 | 5 / 2 / 1 |
+| SLP-approx, quadratic (paper) | 8 | 7.00 | 5 / 1 / 2 |
+| SLP-exact, node min (paper) | 8 | 7.25 | 5 / 2 / 1 |
+| Random shooting | 8 | 7.62 | 5 / 3 / 0 |
+| OPD | 8 | 7.88 | 5 / 1 / 2 |
+| MCTS (UCT) | 8 | 9.50 | 6 / 2 / 0 |
+| SLP-exact, Alg.3 GD (paper) | 8 | 11.25 | 8 / 0 / 0 |
 
 ![F1](../results/deterministic/figures/f1_main.png)

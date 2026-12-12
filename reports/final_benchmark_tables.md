@@ -262,6 +262,32 @@ Matched budget: J = 10, i.e. 1025 rollouts of horizon N (or the same number of s
 | SLP-exact, node min (paper) | -42.32 | -45.57 | -50.00 | -47.83 |
 | MCTS (UCT) | -20.70 | -49.99 | -49.99 | -49.99 |
 
+**Acrobot**
+
+| Method | J=4 | J=6 | J=8 | J=10 |
+|---|---|---|---|---|
+| SLP+ (ours) | 95.10 | 95.10 | 95.10 | 87.07 |
+| CEM + warm start | 92.65 | 92.30 | 92.11 | 92.44 |
+| SLP-approx+ (ours) | 95.10 | 95.10 | 95.10 | 95.10 |
+| Random shooting | 95.10 | 95.08 | 95.10 | 94.88 |
+| MPPI | 95.10 | 94.71 | 92.63 | 91.66 |
+| OPD | 95.10 | 95.10 | 95.10 | 95.10 |
+| SLP-exact, node min (paper) | 95.10 | 95.10 | 95.10 | 95.10 |
+| MCTS (UCT) | 95.10 | 95.10 | 94.74 | 94.74 |
+
+**CartPoleSwingUp**
+
+| Method | J=4 | J=6 | J=8 | J=10 |
+|---|---|---|---|---|
+| SLP+ (ours) | 57.46 | 40.53 | 40.31 | 37.76 |
+| CEM + warm start | 48.42 | 42.91 | 40.37 | 39.97 |
+| SLP-approx+ (ours) | 50.51 | 43.87 | 42.28 | 41.83 |
+| Random shooting | 66.41 | 55.53 | 49.97 | 44.55 |
+| MPPI | 52.20 | 42.16 | 41.16 | 38.93 |
+| OPD | 47.25 | 45.26 | 42.43 | 39.62 |
+| SLP-exact, node min (paper) | 65.35 | 53.55 | 45.75 | 41.84 |
+| MCTS (UCT) | 98.32 | 69.02 | 46.58 | 45.67 |
+
 _F2 uses the first 20 of the 50 F1 initial states; the DP line is the DP policy's mean cost on exactly those 20 states._
 
 

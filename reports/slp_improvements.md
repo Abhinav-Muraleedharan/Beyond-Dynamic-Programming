@@ -1,5 +1,11 @@
 # Improving Score-life programming on deterministic control (SLP+)
 
+> **Note.** This is the development report: the ablations that led to SLP+. The definitive
+> 8-environment benchmark, with 50 states, significance tests and held-out environments, is in
+> [`final_results.md`](final_results.md). Two points here are superseded by later work. The GridWorld
+> weakness was fixed with random interval representatives (SLP+ now reaches the goal from 100% of
+> states, tied with the best baselines). SOO expansions are now batched.
+
 This report follows on from `reports/deterministic_comparison.md`, the E0–E5 study of the paper's algorithms against DP and MPC baselines. That study found specific failure modes. Each change below targets one of them. Every change is ablated on the same 20 initial states and seeds as experiment E2, at the same simulation budget (J = 10: 1025 sequences of horizon N per decision).
 
 * Code: `deterministic_experiments/slp_plus.py` (SLP+ and SLP-approx+).
@@ -90,9 +96,11 @@ CRN is worth it on GridWorld, where all quantiles coincide once CRN is on. Elsew
 
 ## 3. I2: budget sweep
 
-_(filled in below from `improvements_budget.json`)_
-
-I2_PLACEHOLDER
+The I2 sweep was superseded by the final benchmark's **F2** budget sweep. F2 uses the frozen SLP+
+configuration, all 8 environments and the full baseline set. See
+[`final_results.md`](final_results.md) §3. In short, SLP+ needs more budget than CEM and MPPI and is
+behind at J = 4, but it catches up or overtakes by J = 10. On MountainCar it is the only method
+that solves the task, at every J from 6 upwards.
 
 ## 4. I3: open-loop value accuracy
 

@@ -44,7 +44,7 @@ FAMILY = {
 
 
 def family(m):
-    if "(ours)" in m:
+    if "(ours" in m:
         return "ours"
     if "(paper)" in m:
         return "paper"
@@ -60,7 +60,7 @@ def family(m):
 
 
 METHOD_ORDER = [
-    "SLP+ (ours)", "SLP-approx+ (ours)",
+    "SLP+ (ours)", "SLP+ triple portfolio (ours, post-hoc)", "SLP-approx+ (ours)",
     "SLP-exact, Alg.3 GD (paper)", "SLP-exact, node min (paper)", "SLP-approx, quadratic (paper)",
     "Random shooting", "Random shooting + warm start", "CEM", "CEM + warm start", "MPPI",
     "OPD", "MCTS (UCT)", "iLQR (quantised)", "LQR (quantised)",
@@ -285,6 +285,9 @@ def fig_budget(data, ref):
 
 def main():
     data = load("main")
+    for env, d in load("posthoc").items():  # merge the post-hoc sensitivity row into F1
+        if env in data:
+            data[env]["results"] = data[env]["results"] + d["results"]
     lines = main_tables(data) if data else ["# Final benchmark: generated tables\n", "(no F1 results yet)\n"]
     fig_main(data)
     ref = {}

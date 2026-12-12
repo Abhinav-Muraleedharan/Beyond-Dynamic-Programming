@@ -36,6 +36,10 @@ ENVS = ["GridWorld", "BusEngine", "DoubleIntegrator", "Pendulum", "MountainCar",
 SLP_PLUS_KW = dict(optimizer="portfolio", durations="geo", tail="hold", tail_fine="random")
 
 SLP_OURS = "SLP+ (ours)"
+# post-hoc sensitivity row (added after the BusEngine F1 result; NOT used for any claim of the main row):
+# the portfolio with the best worst-case regret in config_selection.md
+POSTHOC = "SLP+ triple portfolio (ours, post-hoc)"
+POSTHOC_KW = dict(optimizer="portfolio", portfolio=(("geo", "hold"), ("1", "hold"), ("1", "random")))
 MAIN_BUDGET = [SLP_OURS, "SLP-approx+ (ours)", "SLP-exact, node min (paper)", "Random shooting",
                "CEM + warm start", "MPPI", "OPD", "MCTS (UCT)"]
 
@@ -50,6 +54,7 @@ def methods(env, J):
         "SLP-exact, node min (paper)": lambda: SLPExact(J, N, g, "nodes"),
         "SLP-approx, quadratic (paper)": lambda: SLPApprox(n, N, g, degree=2),
         SLP_OURS: lambda: SLPPlus(B, N, g, M, **SLP_PLUS_KW),
+        POSTHOC: lambda: SLPPlus(B, N, g, M, **POSTHOC_KW),
         "SLP-approx+ (ours)": lambda: SLPApproxPlus(n, N, g, q=0.25),
         "Random shooting": lambda: RandomShooting(B, N, g),
         "Random shooting + warm start": lambda: P.RandomShootingWarm(B, N, g),
@@ -92,15 +97,15 @@ def _task(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["main", "budget"], default="main")
+    ap.add_argument("--mode", choices=["main", "budget", "posthoc"], default="main")
     ap.add_argument("--envs", nargs="*", default=ENVS)
     ap.add_argument("--methods", nargs="*", default=None)
     ap.add_argument("--episodes", type=int, default=None)
     ap.add_argument("--workers", type=int, default=mp.cpu_count())
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
-    eps = args.episodes or (50 if args.mode == "main" else 20)
-    Js = [10] if args.mode == "main" else [6, 8, 10, 12]
+    eps = args.episodes or (20 if args.mode == "budget" else 50)
+    Js = [6, 8, 10, 12] if args.mode == "budget" else [10]
     for e in args.envs:
         path = os.path.join(OUT, f"{args.mode}_{e}.json")
         if os.path.exists(path) and not args.force:
@@ -113,9 +118,11 @@ def main():
         X0 = env.sample_initial_states(50, np.random.default_rng(12345))[:eps]  # F2 = first 20 F1 states
         tasks = []
         for J in Js:
-            names = list(methods(env, J))
+            names = [n for n in methods(env, J) if n != POSTHOC]
             if args.mode == "budget":
                 names = [n for n in names if n in MAIN_BUDGET]
+            elif args.mode == "posthoc":
+                names = [POSTHOC]
             elif J == Js[0]:
                 names += list(reference_methods(env))
             if args.methods:
@@ -123,19 +130,34 @@ def main():
             for mname in names:
                 for ep in range(eps):
                     tasks.append((e, J, mname, ep, int(X0[ep]) if env.tabular else X0[ep]))
+        # resume: episodes already in the per-episode journal (survives container restarts) are skipped
+        journal = os.path.join(OUT, f"{args.mode}_{e}.partial.jsonl")
+        res = []
+        if os.path.exists(journal):
+            with open(journal) as f:
+                for line in f:
+                    try:
+                        res.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass  # truncated last line from an interrupted write
+            done = {(r["method"], r["J"], r["episode"]) for r in res}
+            tasks = [t for t in tasks if (t[2], t[1], t[3]) not in done]
+            print(f"{e}: resuming, {len(res)} episodes already done", flush=True)
         # longest tasks first for better load balance
         tasks.sort(key=lambda t: (t[2].startswith("DP") or t[2].startswith("LQR"), -t[1]))
         print(f"{e}: {len(tasks)} episodes on {args.workers} workers", flush=True)
         t0 = time.time()
-        res = []
-        with mp.Pool(args.workers) as pool:
+        with mp.Pool(args.workers) as pool, open(journal, "a") as jf:
             for i, r in enumerate(pool.imap_unordered(_task, tasks, chunksize=1)):
                 res.append(r)
+                jf.write(json.dumps(r) + "\n")
+                jf.flush()
                 if (i + 1) % 100 == 0:
                     print(f"  {e} {i + 1}/{len(tasks)}  ({time.time() - t0:.0f}s)", flush=True)
         with open(path, "w") as f:
             json.dump(dict(mode=args.mode, env=e, Js=Js, episodes=eps, wall_time=time.time() - t0,
                            slp_plus_config=SLP_PLUS_KW, results=res), f)
+        os.remove(journal)
         print(f"saved {path} in {time.time() - t0:.0f}s", flush=True)
 
 
